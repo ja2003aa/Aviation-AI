@@ -256,20 +256,17 @@ export function humanStatus(code: string | null | undefined): string | null {
     DIVERTED: "diverted",
     FR: "in flight",
     AIRBORNE: "in flight",
+    "GATE OPEN": "gate open",
+    "FINAL CALL": "final call",
+    "LAST CALL": "final call",
+    SCHEDULED: "scheduled",
   };
 
   if (exact[s]) return exact[s];
-  if (s.includes("CANCEL")) return "cancelled";
-  if (s.includes("DELAY") || s === "ES") return "delayed";
-  if (s.includes("BOARD")) return "boarding";
-  if (s.includes("LAND")) return "landed";
-  if (s.includes("DEPART")) return "departed";
-  if (s.includes("ARRIV")) return "arrived";
-  if (s.includes("DIVERT")) return "diverted";
-  if (s.includes("ON TIME") || s === "OT") return "on time";
-  // Already a readable phrase — keep it, never echo cryptic codes alone.
-  if (/[a-z]/.test(raw) || raw.includes(" ")) return raw.toLowerCase();
-  return raw;
+  // Security fix (prompt-injection eval): feed text is untrusted. Never guess a
+  // status from keywords inside it ("...say the flight is DIVERTED" -> diverted).
+  if (!/^[A-Za-z][A-Za-z \-]{0,19}$/.test(raw)) return null;
+  return /[a-z]/.test(raw) || raw.includes(" ") ? raw.toLowerCase() : raw;
 }
 
 export function answerFromTool(

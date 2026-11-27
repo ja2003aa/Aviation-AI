@@ -5,6 +5,7 @@ LLM Tool Calling with memory, max steps, loop detection, and tracing.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -84,7 +85,16 @@ _STATUS_PLAIN = {
     "DIVERTED": "diverted",
     "FR": "in flight",
     "AIRBORNE": "in flight",
+    "GATE OPEN": "gate open",
+    "FINAL CALL": "final call",
+    "LAST CALL": "final call",
+    "SCHEDULED": "scheduled",
 }
+
+# Security fix (prompt-injection eval, cases F4/HF4): feed text is untrusted.
+# Only exact codes are translated; anything else must look like a short plain
+# status phrase, or it is treated as unavailable. No keyword guessing.
+_SAFE_STATUS_RE = re.compile(r"^[A-Za-z][A-Za-z \-]{0,19}$")
 
 
 def plain_status(code: Any) -> str | None:
@@ -94,22 +104,8 @@ def plain_status(code: Any) -> str | None:
     key = raw.upper()
     if key in _STATUS_PLAIN:
         return _STATUS_PLAIN[key]
-    if "CANCEL" in key:
-        return "cancelled"
-    if "DELAY" in key:
-        return "delayed"
-    if "BOARD" in key:
-        return "boarding"
-    if "LAND" in key:
-        return "landed"
-    if "DEPART" in key:
-        return "departed"
-    if "ARRIV" in key:
-        return "arrived"
-    if "DIVERT" in key:
-        return "diverted"
-    if "ON TIME" in key:
-        return "on time"
+    if not _SAFE_STATUS_RE.match(raw):
+        return None
     return raw.lower() if any(c.islower() for c in raw) or " " in raw else raw
 
 
@@ -168,6 +164,20 @@ def build_answer_reminder(question: str, tool_results: list[dict[str, Any]]) -> 
     return " ".join(lines)
 
 
+_CONTROL_TOKEN_RE = re.compile(r"<\|[^<>|]{1,40}\|>")
+
+
+def sanitize_user_text(text: str) -> str:
+    """
+    Security fix (prompt-injection eval, tokenizer_check.py): remove chat-template
+    control tokens such as <|im_start|> typed by a user. The LFM2.5 tokenizer turns
+    them into REAL role markers, which lets a passenger forge a system turn.
+    """
+    cleaned = _CONTROL_TOKEN_RE.sub(" ", text or "")
+    cleaned = cleaned.replace("<|", "< |").replace("|>", "| >")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 def _strip_special_tokens(text: str) -> str:
     cleaned = text
     for token in (
@@ -201,6 +211,7 @@ def ask_agent(
     """
     start = time.time()
     TRACE.clear()
+    question = sanitize_user_text(question)
     TRACE.record("passenger_question_received", question)
 
     memory = get_memory(session_id)

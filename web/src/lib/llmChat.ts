@@ -123,6 +123,19 @@ function assistantText(message: ChatMessage & { reasoning_content?: string }): s
   return "";
 }
 
+/**
+ * Security fix (prompt-injection eval): strip chat-template control tokens such as
+ * <|im_start|> typed by a user, so a passenger cannot forge system/assistant turns.
+ */
+export function sanitizeUserText(text: string): string {
+  return (text || "")
+    .replace(/<\|[^<>|]{1,40}\|>/g, " ")
+    .replace(/<\|/g, "< |")
+    .replace(/\|>/g, "| >")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Hosted Liquid AI API with OpenAI-style tool calling (works on Vercel). */
 export async function chatWithLiquidApi(options: {
   message: string;
@@ -146,7 +159,7 @@ export async function chatWithLiquidApi(options: {
 
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: `${options.message}${contextHint}` },
+    { role: "user", content: `${sanitizeUserText(options.message)}${contextHint}` },
   ];
 
   let usedTool = false;
